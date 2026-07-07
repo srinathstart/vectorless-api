@@ -1,6 +1,7 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from fastapi.openapi.utils import get_openapi
 from typing import List
 import json
 import tempfile
@@ -17,6 +18,43 @@ from pdf_processor import PDFProcessor
 from llm_service import LLMService
 
 app = FastAPI(title="PDF Chatbot API")
+
+
+def custom_openapi():
+    """Emit OpenAPI 3.0.2 with file fields as {type: string, format: binary}
+    so Swagger UI renders a real file-upload picker instead of a text box
+    (the default 3.1 output uses contentMediaType, which Swagger shows as text)."""
+    if app.openapi_schema:
+        return app.openapi_schema
+
+    schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        openapi_version="3.0.2",
+        routes=app.routes,
+    )
+
+    def fix_binary(node):
+        if isinstance(node, dict):
+            if (
+                node.get("type") == "string"
+                and node.get("contentMediaType") == "application/octet-stream"
+            ):
+                node.pop("contentMediaType", None)
+                node.pop("contentEncoding", None)
+                node["format"] = "binary"
+            for value in node.values():
+                fix_binary(value)
+        elif isinstance(node, list):
+            for item in node:
+                fix_binary(item)
+
+    fix_binary(schema)
+    app.openapi_schema = schema
+    return schema
+
+
+app.openapi = custom_openapi
 
 # CORS middleware
 app.add_middleware(
